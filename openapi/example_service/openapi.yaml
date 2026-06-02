@@ -1,0 +1,177 @@
+# Known limitations:
+#   - This is a GENERIC EXAMPLE for structural reference, not a real service contract.
+#   - Live examples omitted for token-returning endpoints (tokens are ephemeral/sensitive).
+#   - Persistence is described generically ("document store"); name your real stores here
+#     only if this repo stays private.
+#   - Replace every [FILL: ...] and adapt paths/schemas to your actual service.
+
+openapi: 3.0.3
+
+info:
+  title: Example Service (Watch History)
+  description: |
+    **Example Watch History Service** — a reference OpenAPI spec showing the
+    structure every service spec in this repo should follow. It tracks
+    continue-watching positions and resume points across devices for the
+    StreamHub example product.
+
+    **What this service owns:**
+    Recording playback progress, returning a user's in-progress titles, and
+    resolving a resume offset for a given title. If a proposed feature does not
+    touch playback progress or resume state, it belongs in another service.
+
+    **Who sees what:**
+    All endpoints require an authenticated user. Progress is per-user and
+    synced across that user's devices. Protected-group profiles are excluded
+    from any personalization layer built on top of this data (see the
+    constitution, Article V).
+
+    **Version behaviour:**
+    *v1* returns plain JSON. *v2* wraps responses in a standard envelope
+    (`code`, `message`, `data`). New clients should use v2.
+
+    ---
+
+    ## User Journeys / Call-Flow Sequences
+
+    ### Record Playback Progress
+    | Step | Endpoint | Purpose |
+    |------|----------|---------|
+    | 1 | `POST /watchhistory/apis/{v}/progress` | Client periodically reports the current playback offset for a title |
+
+    ### Fetch Continue-Watching List
+    | Step | Endpoint | Purpose |
+    |------|----------|---------|
+    | 1 | `GET /watchhistory/apis/{v}/in-progress` | Home surface requests the user's in-progress titles, most recent first |
+
+    ### Resolve Resume Offset
+    | Step | Endpoint | Purpose |
+    |------|----------|---------|
+    | 1 | `GET /watchhistory/apis/{v}/resume/{titleId}` | Player requests the saved offset for a specific title before starting playback |
+
+    ### Version-Routing Quick Reference
+    | URL version | Response format | Endpoints |
+    |-------------|-----------------|-----------|
+    | v1 | Plain JSON | progress, in-progress, resume |
+    | v2 | Standard envelope | progress, in-progress, resume |
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: v1-history
+    description: v1 watch-history operations (plain JSON)
+  - name: v2-history
+    description: v2 watch-history operations (envelope)
+
+paths:
+  /watchhistory/apis/{v}/progress:
+    post:
+      tags: [v2-history]
+      summary: Record playback progress
+      parameters:
+        - name: v
+          in: path
+          required: true
+          schema: { type: string, enum: [v1, v2] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressUpdate'
+      responses:
+        '200':
+          description: Progress recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+
+  /watchhistory/apis/{v}/in-progress:
+    get:
+      tags: [v2-history]
+      summary: Fetch the user's in-progress titles
+      parameters:
+        - name: v
+          in: path
+          required: true
+          schema: { type: string, enum: [v1, v2] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: List of in-progress titles, most recent first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InProgressList'
+
+  /watchhistory/apis/{v}/resume/{titleId}:
+    get:
+      tags: [v2-history]
+      summary: Resolve the resume offset for a title
+      parameters:
+        - name: v
+          in: path
+          required: true
+          schema: { type: string, enum: [v1, v2] }
+        - name: titleId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Saved resume offset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumePoint'
+        '404':
+          description: No saved position (treat as start-from-zero)
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        code: { type: integer, example: 0 }
+        message: { type: string, example: success }
+        data: { type: object }
+    ProgressUpdate:
+      type: object
+      required: [titleId, offsetSeconds, durationSeconds]
+      properties:
+        titleId: { type: string }
+        offsetSeconds: { type: integer }
+        durationSeconds: { type: integer }
+    InProgressItem:
+      type: object
+      properties:
+        titleId: { type: string }
+        percentWatched: { type: number, format: float }
+        lastWatchedAt: { type: string, format: date-time }
+    InProgressList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InProgressItem'
+    ResumePoint:
+      type: object
+      properties:
+        titleId: { type: string }
+        offsetSeconds: { type: integer }
+
+security:
+  - bearerAuth: []
